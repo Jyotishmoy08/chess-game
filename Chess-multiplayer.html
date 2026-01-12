@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess World - Online Multiplayer</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(to bottom, #f4f4f4, #ddd);
+            color: #333;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        header {
+            background: #2c3e50;
+            color: white;
+            padding: 20px;
+            font-size: 2em;
+            animation: slideIn 1s;
+        }
+        @keyframes slideIn {
+            from { transform: translateY(-50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .chessboard {
+            display: grid;
+            grid-template-columns: repeat(8, 60px);
+            grid-template-rows: repeat(8, 60px);
+            margin: 20px auto;
+            border: 2px solid #333;
+            width: 480px;
+            height: 480px;
+        }
+        .square {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 40px;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.2s;
+        }
+        .square.white { background: #f0d9b5; }
+        .square.black { background: #b58863; }
+        .square.selected { background: #ffff00 !important; }
+        .square:hover { background: #ccc !important; }
+        .game-setup {
+            margin: 20px auto;
+            max-width: 400px;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        .turn-indicator {
+            font-size: 1.2em;
+            margin: 10px;
+            color: #2c3e50;
+        }
+        .rules, .history {
+            max-width: 800px;
+            margin: 20px auto;
+            text-align: left;
+            padding: 20px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h2 { color: #2c3e50; }
+        footer {
+            margin-top: 20px;
+            color: #777;
+        }
+        .piece-move {
+            animation: movePiece 0.5s ease-in-out;
+        }
+        @keyframes movePiece {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        ♔ Chess World - Play Online with Friends ♛
+    </header>
+    
+    <div class="game-setup">
+        <input type="text" id="roomId" placeholder="Enter Room ID" />
+        <button id="createGame">Create Game</button>
+        <button id="joinGame">Join Game</button>
+        <div id="status">Waiting to start...</div>
+        <div class="turn-indicator" id="turnIndicator"></div>
+    </div>
+    
+    <div class="chessboard" id="board"></div>
+    
+    <div class="rules">
+        <h2>Basic Chess Rules</h2>
+        <ul>
+            <li><strong>Objective:</strong> Checkmate the opponent's king.</li>
+            <li><strong>Pieces:</strong> King (♔/♚), Queen (♕/♛), Rook (♖/♜), Bishop (♗/♝), Knight (♘/♞), Pawn (♙/♟).</li>
+            <li><strong>Movement:</strong> Each piece moves uniquely (e.g., rook in straight lines, knight in L-shape).</li>
+            <li><strong>Turns:</strong> White moves first. Players alternate.</li>
+            <li><strong>Special Moves:</strong> Pawn promotion, en passant, castling (not implemented here).</li>
+            <li><strong>Winning:</strong> Checkmate, stalemate, or resignation.</li>
+        </ul>
+        <p>Drag pieces to move them. Click a piece to select, then click a square to place. Game syncs online!</p>
+    </div>
+    
+    <div class="history">
+        <h2>A Brief History of Chess</h2>
+        <p>Chess originated in India around the 6th century as "Chaturanga." It spread to Persia, then Europe via the Islamic world. Modern rules were standardized in the 19th century. Today, it's a global game with millions of players and tournaments like the World Chess Championship.</p>
+    </div>
+    
+    <footer>
+        Enjoy playing online! For advanced features, check Chess.com.
+    </footer>
+    
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js";
+        import { getDatabase, ref, set, onValue, update } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-database.js";
+
+        // Replace with your Firebase config
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT.firebaseapp.com",
+            databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+            projectId: "YOUR_PROJECT",
+            storageBucket: "YOUR_PROJECT.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getDatabase(app);
+
+        let roomId = null;
+        let playerColor = null; // 'white' or 'black'
+        let currentPlayer = 'white';
+        let gameBoard = [
+            ['♜', '♞', '♝', '♛', '♚', '♝', '♞', '♜'],
+            ['♟', '♟', '♟', '♟', '♟', '♟', '♟', '♟'],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['', '', '', '', '', '', '', ''],
+            ['♙', '♙', '♙', '♙', '♙', '♙', '♙', '♙'],
+            ['♖', '♘', '♗', '♕', '♔', '♗', '♘', '♖']
+        ];
+        let selectedPiece = null;
+
+        const board = document.getElementById('board');
+        const roomIdInput = document.getElementById('roomId');
+        const createBtn = document.getElementById('createGame');
+        const joinBtn = document.getElementById('joinGame');
+        const statusDiv = document.getElementById('status');
+        const turnIndicator = document.getElementById('turnIndicator');
+
+        createBtn.addEventListener('click', () => {
+            roomId = roomIdInput.value.trim();
+            if (!roomId) return alert('Enter a room ID!');
+            playerColor = 'white';
+            set(ref(db, `games/${roomId}`), { board: gameBoard, currentPlayer: 'white' });
+            statusDiv.textContent = `Game created. Room: ${roomId}. Waiting for opponent...`;
+            listenForUpdates();
+        });
+
+        joinBtn.addEventListener('click', () => {
+            roomId = roomIdInput.value.trim();
+            if (!roomId) return alert('Enter a room ID!');
+            playerColor = 'black';
+            statusDiv.textContent = `Joined room: ${roomId}.`;
+            listenForUpdates();
+        });
+
+        function listenForUpdates() {
+            onValue(ref(db, `games/${roomId}`), (snapshot) => {
+                const data = snapshot.val();
+                if (data) {
+                    gameBoard = data.board;
+                    currentPlayer = data.currentPlayer;
+                    renderBoard();
+                    updateTurnIndicator();
+                }
+            });
+        }
+
+        function updateTurnIndicator() {
+            if (currentPlayer === playerColor) {
+                turnIndicator.textContent = "Your turn!";
+                turnIndicator.style.color = "green";
+            } else {
+                turnIndicator.textContent = "Waiting for opponent's move...";
+                turnIndicator.style.color = "red";
+            }
+        }
+
+        function renderBoard() {
+            board.innerHTML = '';
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const square = document.createElement('div');
+                    square.classList.add('square', (row + col) % 2 === 0 ? 'white' : 'black');
+                    square.dataset.row = row;
+                    square.dataset.col = col;
+                    square.textContent = gameBoard[row][col];
+                    square.addEventListener('click', handleSquareClick);
+                    board.appendChild(square);
+                }
+            }
+        }
+
+        function handleSquareClick(event) {
+            if (currentPlayer !== playerColor) return alert("Not your turn!");
+            const square = event.target;
+            const row = parseInt(square.dataset.row);
+            const col = parseInt(square.dataset.col);
+
+            if (selectedPiece) {
+                if (isValidMove(selectedPiece.row, selectedPiece.col, row, col)) {
+                    gameBoard[row][col] = gameBoard[selectedPiece.row][selectedPiece.col];
+                    gameBoard[selectedPiece.row][selectedPiece.col] = '';
+                    currentPlayer = currentPlayer === 'white' ? 'black' : 'white';
+                    update(ref(db, `games/${roomId}`), { board: gameBoard, currentPlayer });
+                    square.classList.add('piece-move');
+                    setTimeout(() => square.classList.remove('piece-move'), 500);
+                }
+                selectedPiece = null;
+                renderBoard();
+            } else {
+                if (gameBoard[row][col] && isPieceOfCurrentPlayer(gameBoard[row][col])) {
+                    selectedPiece = { row, col };
+                    square.classList.add('selected');
+                }
+            }
+        }
+
+        function isPieceOfCurrentPlayer(piece) {
+            const whitePieces = ['♔', '♕', '♖', '♗', '♘', '♙'];
+            const blackPieces = ['♚', '♛', '♜', '♝', '♞', '♟'];
+            return playerColor === 'white' ? whitePieces.includes(piece) : blackPieces.includes(piece);
+        }
+
+        function isValidMove(fromRow, fromCol, toRow, toCol) {
+            const piece = gameBoard[fromRow][fromCol];
+            const target = gameBoard[toRow][toCol];
+            if (target && isPieceOfCurrentPlayer(target)) return false;
+            return true; // Simplified
+        }
+
+        renderBoard();
+    </script>
+</body>
+</html>
